@@ -32,6 +32,35 @@ has_shebang(struct inode *ip)
   return n == sizeof(buf) && buf[0] == '#' && buf[1] == '!';
 }
 
+// utility function for interpreter path search shebang
+//
+static char *
+readinterp(struct inode *ip, char line[MAXPATH])
+{
+  int n = readi(ip, 0, (uint64)line, 2, MAXPATH);
+  if (n <= 0)
+    return 0;
+
+  int start = 0;
+  while (start < n && (line[start] == ' ' || line[start] == '\t'))
+    start++;
+
+  int end = start;
+  while (end < n && line[end] != ' ' && line[end] != '\t' &&
+         line[end] != '\r' && line[end] != '\n' && line[end] != '\0')
+    end++;
+
+  int rest = end;
+  while (rest < n &&
+         (line[rest] == ' ' || line[rest] == '\t' || line[rest] == '\r'))
+    rest++;
+  if (end == start || rest == MAXPATH || (rest < n && line[rest] != '\n'))
+    return 0;
+
+  line[end] = '\0';
+  return line + start;
+}
+
 //
 // the implementation of the exec() system call
 //
