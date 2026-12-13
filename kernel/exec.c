@@ -6,6 +6,7 @@
 #include "proc.h"
 #include "defs.h"
 #include "elf.h"
+#include <stdbool.h>
 
 static int loadseg(pde_t *, uint64, struct inode *, uint, uint);
 
@@ -19,6 +20,16 @@ flags2perm(int flags)
   if (flags & 0x2)
     perm |= PTE_W;
   return perm;
+}
+
+// utility function for shebang (#!...) defining
+bool
+has_shebang(struct inode *ip)
+{
+  char buf[2];
+  int n = readi(ip, 0, (uint64)buf, 0, sizeof(buf));
+
+  return n == sizeof(buf) && buf[0] == '#' && buf[1] == '!';
 }
 
 //
@@ -44,6 +55,9 @@ kexec(char *path, char **argv)
     return -1;
   }
   ilock(ip);
+
+  if (has_shebang(ip))
+    printk("found shebang\n");
 
   // Read the ELF header.
   if (readi(ip, 0, (uint64)&elf, 0, sizeof(elf)) != sizeof(elf))
