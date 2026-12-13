@@ -76,6 +76,12 @@ kexec(char *path, char **argv)
   pagetable_t pagetable = 0, oldpagetable;
   struct proc *p = myproc();
 
+  // buffer for string after #! - interpreter path stred here
+  char interpline[MAXPATH];
+
+  // argv interprete: path, script path, script args
+  char *scriptargv[MAXARG];
+
   begin_op();
 
   // Open the executable file.
@@ -85,8 +91,37 @@ kexec(char *path, char **argv)
   }
   ilock(ip);
 
-  if (has_shebang(ip))
-    printk("found shebang\n");
+  if (has_shebang(ip)) {
+    // get interpreter path
+    char *interp = readinterp(ip, interpline);
+    if (interp == 0)
+      goto bad;
+
+    // get interpreter name & script path
+    int nargs = 2;
+    scriptargv[0] = interp;
+    scriptargv[1] = path;
+
+    for (int j = argv[0] ? 1 : 0; argv[j]; j++) {
+      if (nargs == NELEM(scriptargv) - 1)
+        goto bad;
+      scriptargv[nargs++] = argv[j];
+    }
+    scriptargv[nargs] = 0;
+
+    iunlockput(ip);
+    end_op();
+
+    // start new os operation and search script inode
+    begin_op();
+    if ((ip = namei(interp)) == 0) {
+      end_op();
+      return -1;
+    }
+
+    ilock(ip);
+    argv = scriptargv;
+  }
 
   // Read the ELF header.
   if (readi(ip, 0, (uint64)&elf, 0, sizeof(elf)) != sizeof(elf))
