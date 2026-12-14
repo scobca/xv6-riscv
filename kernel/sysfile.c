@@ -378,7 +378,8 @@ sys_open(void)
     f->major = ip->major;
   } else {
     f->type = FD_INODE;
-    f->off = 0;
+    f->start = omode == O_RDONLY ? scriptoffset(ip) : 0;
+    f->off = f->start;
   }
   f->ip = ip;
   f->readable = !(omode & O_WRONLY);

@@ -286,6 +286,8 @@ kfork(void)
     if (p->ofile[i])
       np->ofile[i] = filedup(p->ofile[i]);
   np->cwd = idup(p->cwd);
+  if (p->script)
+    np->script = idup(p->script);
 
   safestrcpy(np->name, p->name, sizeof(p->name));
 
@@ -341,8 +343,11 @@ kexit(int status)
 
   begin_op();
   iput(p->cwd);
+  if (p->script)
+    iput(p->script);
   end_op();
   p->cwd = 0;
+  p->script = 0;
 
   acquire(&wait_lock);
 

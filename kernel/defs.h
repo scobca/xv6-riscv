@@ -26,6 +26,7 @@ void            consputc(int);
 
 // exec.c
 int             kexec(char*, char**);
+uint            scriptoffset(struct inode*);
 
 // file.c
 struct file*    filealloc(void);

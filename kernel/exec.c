@@ -6,6 +6,10 @@
 #include "proc.h"
 #include "defs.h"
 #include "elf.h"
+#include "fs.h"
+#include "sleeplock.h"
+#include "file.h"
+#include "stat.h"
 #include <stdbool.h>
 
 static int loadseg(pde_t *, uint64, struct inode *, uint, uint);
@@ -23,7 +27,7 @@ flags2perm(int flags)
 }
 
 // utility function for shebang (#!...) defining
-bool
+static bool
 has_shebang(struct inode *ip)
 {
   char buf[2];
@@ -33,9 +37,8 @@ has_shebang(struct inode *ip)
 }
 
 // utility function for interpreter path search shebang
-//
 static char *
-readinterp(struct inode *ip, char line[MAXPATH])
+readinterp(struct inode *ip, char line[MAXPATH], uint *offset)
 {
   int n = readi(ip, 0, (uint64)line, 2, MAXPATH);
   if (n <= 0)
@@ -57,8 +60,22 @@ readinterp(struct inode *ip, char line[MAXPATH])
   if (end == start || rest == MAXPATH || (rest < n && line[rest] != '\n'))
     return 0;
 
+  if (offset)
+    *offset = 2 + rest + (rest < n);
   line[end] = '\0';
   return line + start;
+}
+
+// read-only open of the current script, start after its shebang
+uint
+scriptoffset(struct inode *ip)
+{
+  char line[MAXPATH];
+  uint offset;
+
+  if (ip == myproc()->script && has_shebang(ip) && readinterp(ip, line, &offset))
+    return offset;
+  return 0;
 }
 
 //
@@ -71,7 +88,7 @@ kexec(char *path, char **argv)
   int i, off;
   uint64 argc, sz = 0, sp, ustack[MAXARG], stackbase;
   struct elfhdr elf;
-  struct inode *ip;
+  struct inode *ip, *script = 0;
   struct proghdr ph;
   pagetable_t pagetable = 0, oldpagetable;
   struct proc *p = myproc();
@@ -91,9 +108,9 @@ kexec(char *path, char **argv)
   }
   ilock(ip);
 
-  if (has_shebang(ip)) {
+  if (ip->type == T_FILE && has_shebang(ip)) {
     // get interpreter path
-    char *interp = readinterp(ip, interpline);
+    char *interp = readinterp(ip, interpline, 0);
     if (interp == 0)
       goto bad;
 
@@ -109,12 +126,12 @@ kexec(char *path, char **argv)
     }
     scriptargv[nargs] = 0;
 
-    iunlockput(ip);
-    end_op();
+    script = ip;
+    iunlock(script);
 
-    // start new os operation and search script inode
-    begin_op();
+    // keep the script referenced while loading its interpreter
     if ((ip = namei(interp)) == 0) {
+      iput(script);
       end_op();
       return -1;
     }
@@ -196,6 +213,13 @@ kexec(char *path, char **argv)
       0)
     goto bad;
 
+  if (p->script) {
+    begin_op();
+    iput(p->script);
+    end_op();
+  }
+  p->script = script;
+
   // a0 and a1 contain arguments to user main(argc, argv)
   // argc is returned via the system call return
   // value, which goes in a0.
@@ -222,6 +246,11 @@ bad:
     proc_freepagetable(pagetable, sz);
   if (ip) {
     iunlockput(ip);
+    end_op();
+  }
+  if (script) {
+    begin_op();
+    iput(script);
     end_op();
   }
   return -1;
